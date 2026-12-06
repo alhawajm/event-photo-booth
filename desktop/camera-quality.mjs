@@ -27,9 +27,13 @@ export async function probeStillCapture(track, previewDimensions, {
     const capture = new ImageCaptureType(track);
     const capabilities = await bounded(capture.getPhotoCapabilities(), timeoutMs);
     const size = { width: capabilities?.imageWidth?.max, height: capabilities?.imageHeight?.max };
-    if (track.readyState === "live" && hasPhotoSize(size)
-      && size.width * size.height > previewDimensions.width * previewDimensions.height) {
-      return { capture, ...size };
+    const modes = Array.isArray(capabilities?.fillLightMode) ? capabilities.fillLightMode : [];
+    const fillLightModes = ["off", "auto", "flash"].filter((mode) => modes.includes(mode));
+    const validSize = hasPhotoSize(size);
+    const largerStill = validSize && size.width * size.height > previewDimensions.width * previewDimensions.height;
+    const canFlash = fillLightModes.some((mode) => mode !== "off");
+    if (track.readyState === "live" && (largerStill || canFlash)) {
+      return { capture, ...(validSize ? size : {}), fillLightModes };
     }
   } catch {
     // A webcam or driver without a distinct still mode can still take a video snapshot.
@@ -98,6 +102,7 @@ async function readStill(blob, mirror, createCanvas, decodeImage) {
 export async function captureCameraPhoto({
   video,
   still,
+  fillLightMode = "",
   mirror = false,
   createCanvas = () => document.createElement("canvas"),
   decodeImage = (blob) => createImageBitmap(blob),
@@ -111,11 +116,21 @@ export async function captureCameraPhoto({
   const videoSize = { width: video.videoWidth, height: video.videoHeight };
   if (!hasPhotoSize(videoSize)) throw new Error("Wait for the live preview before capturing.");
   const { capture } = still ?? {};
+  const flashRequested = fillLightMode === "auto" || fillLightMode === "flash";
+  if (flashRequested && (!capture || !still.fillLightModes?.includes(fillLightMode))) {
+    throw new Error("This camera does not expose that flash mode.");
+  }
+  if (flashRequested && nativeRequests.has(capture)) {
+    throw new Error("The camera is still processing a previous exposure. Try again when it is ready.");
+  }
   if (capture && !nativeRequests.has(capture)) {
-    const operation = Promise.resolve().then(() => capture.takePhoto({
-      imageWidth: still.width,
-      imageHeight: still.height,
-    }));
+    const options = {};
+    if (hasPhotoSize(still)) {
+      options.imageWidth = still.width;
+      options.imageHeight = still.height;
+    }
+    if (still.fillLightModes?.includes(fillLightMode)) options.fillLightMode = fillLightMode;
+    const operation = Promise.resolve().then(() => capture.takePhoto(options));
     nativeRequests.add(capture);
     const clearRequest = () => nativeRequests.delete(capture);
     operation.then(clearRequest, clearRequest);
@@ -124,11 +139,12 @@ export async function captureCameraPhoto({
     try {
       const blob = await bounded(operation, timeoutMs);
       result = await readStill(blob, mirror, createCanvas, decodeImage);
-    } catch {
-      // Keep the video stream available if the native still exposure fails.
+    } catch (error) {
+      checkCamera();
+      if (flashRequested) throw new Error("The camera could not take a flash photo. Check that the flash is ready.", { cause: error });
     }
     checkCamera();
-    if (result && result.width * result.height >= videoSize.width * videoSize.height) {
+    if (result && (flashRequested || result.width * result.height >= videoSize.width * videoSize.height)) {
       return { ...result, source: "still" };
     }
   }

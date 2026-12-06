@@ -71,28 +71,28 @@
       </div>
       <aside class="tool-rail" aria-label="Camera and current layout">
         <section class="card">
-          <h2 id="camera-heading">Camera</h2>
-          <label class="field-hint camera-source-label" for="capture-source">Capture source</label>
-          <select id="capture-source" aria-describedby="capture-quality">
-            <option value="video">USB / Webcam (up to 1080p)</option>
-            <option value="video-4k">USB / Webcam (up to 4K)</option>
-            <option value="tether">Sony Remote JPEG</option>
+          <div class="card-header">
+            <h2 id="camera-heading">Camera</h2>
+            <button id="refresh-cameras" type="button" class="quiet">Refresh Cameras</button>
+          </div>
+          <label class="field-hint camera-source-label" for="capture-source">Camera source</label>
+          <select id="capture-source" aria-describedby="camera-device-status capture-quality">
+            <option value="auto">Automatic</option>
+            <option value="tether">Sony Remote (full-resolution / flash)</option>
           </select>
+          <p id="camera-device-status" class="field-hint" role="status">Checking cameras…</p>
           <p id="capture-quality" class="field-hint" role="status">Start the camera to check the available photo resolution.</p>
-          <div class="capture-device-settings">
-            <div class="card-header">
-              <label class="field-hint" for="camera-select">Video device</label>
-              <button id="refresh-cameras" type="button" class="quiet">Refresh Cameras</button>
-            </div>
-            <select id="camera-select" aria-describedby="camera-device-status"><option value="">Choose a camera</option></select>
-            <p id="camera-device-status" class="field-hint" role="status">Checking cameras…</p>
+          <div id="live-camera-settings" class="capture-device-settings" hidden>
             <div id="camera-controls" class="camera-controls"></div>
+            <label id="camera-flash-field" class="field-hint" for="camera-flash" hidden>Flash
+              <select id="camera-flash"></select>
+            </label>
             <button id="stop-camera" type="button" class="quiet" hidden>Stop Camera</button>
           </div>
           <div class="capture-device-settings" data-tether-settings hidden>
             <button id="choose-tether-folder" type="button">Choose Sony Remote Folder&hellip;</button>
             <p id="tether-folder" class="field-hint tether-folder" role="status">No folder selected.</p>
-            <p class="field-hint">Use the folder where Imaging Edge Remote saves its JPEGs.</p>
+            <p class="field-hint">Set the Sony to still-photo mode, turn on the attached flash, and use the JPEG save folder from Imaging Edge Remote.</p>
           </div>
         </section>
         <section class="card">
@@ -165,6 +165,7 @@
           <h2>Share Layout</h2>
           <div class="row wrap">
             <button id="share-layout" type="button">Share…</button>
+            <button id="airdrop-layout" type="button" hidden>AirDrop…</button>
             <button id="export-layout" type="button">Export Layout…</button>
           </div>
         </section>
@@ -228,8 +229,9 @@
           </div>
         </section>
         <section class="card">
-          <h2>Export Selected Photos</h2>
+          <h2>Selected Photos</h2>
           <div class="row wrap">
+            <button id="gallery-airdrop" type="button" hidden>AirDrop…</button>
             <button id="gallery-export-originals" type="button">Originals…</button>
             <button id="gallery-export-framed" type="button">Framed Copies…</button>
           </div>

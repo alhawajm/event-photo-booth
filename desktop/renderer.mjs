@@ -4,7 +4,7 @@ import {
 } from "./composition.mjs";
 import { createTemplateStage, positionPrintMarginGuide } from "./template-stage.mjs";
 import { TABS, nextTab, layoutProgress, galleryItems, layoutSignature, framedGroups, favoritePlacement } from "./workflow.mjs";
-import { listVideoDevices } from "./camera-devices.mjs";
+import { chooseVideoDevice, listVideoDevices, videoConstraints } from "./camera-devices.mjs";
 import { probeStillCapture, captureCameraPhoto } from "./camera-quality.mjs";
 
 const api = window.booth;
@@ -14,7 +14,7 @@ const state = {
   artworkUrl: null, savedArtworkUrl: null, draft: { assignments: {}, crops: {} },
   slotId: null, photoId: null, previewMode: "layout", customPaper: false,
   busy: false, cameraBusy: false, camera: null, cameraId: "", drag: null,
-  cameraDiscovering: false,
+  cameraDiscovering: false, liveWanted: false, cameraSource: "auto",
   stillCapture: null, tetherFolder: null, tetherPending: false,
   tab: "camera",
   printers: [], printersReady: false, printerDetails: null, printJobs: [], copies: 1, autoJob: null, page: null,
@@ -22,6 +22,8 @@ const state = {
 };
 const cache = new Map();
 const listedCameras = new Map();
+let previousDeviceIds = null;
+let pendingCameraId = null;
 let cameraListRevision = 0;
 let draftWrites = Promise.resolve();
 let previewRevision = 0;
@@ -76,6 +78,7 @@ async function run(task) {
   finally {
     state.busy = false;
     updateControls();
+    startPendingCamera();
   }
 }
 
@@ -119,13 +122,14 @@ function printerAvailable() {
 }
 function statusChip(id, message, tone = "") {
   ui[id].textContent = message;
+  ui[id].title = message;
   ui[id].dataset.tone = tone;
 }
 function templateDirty() {
   return state.template !== null && JSON.stringify(state.template) !== JSON.stringify(state.event.template);
 }
 function tetherSelected() {
-  return ui["capture-source"].value === "tether";
+  return state.cameraSource === "tether";
 }
 function updateControls() {
   const disabled = state.busy || !state.event;
@@ -142,7 +146,7 @@ function updateControls() {
   }
   for (const id of ["rename-event", "template-fields", "paper-fields", "slot-fields"]) ui[id].disabled = disabled;
   ui.capture.disabled = disabled || state.cameraBusy || state.cameraDiscovering || !captureReady;
-  for (const id of ["camera-select", "start-camera", "refresh-cameras", "capture-source", "choose-tether-folder"]) {
+  for (const id of ["start-camera", "refresh-cameras", "capture-source", "choose-tether-folder", "camera-flash"]) {
     ui[id].disabled = state.cameraBusy || state.cameraDiscovering || state.busy;
   }
   ui["cancel-tether-capture"].hidden = !state.tetherPending;
@@ -158,6 +162,7 @@ function updateControls() {
   for (const id of ["gallery-share", "gallery-reveal"]) ui[id].disabled = disabled || !shot;
   ui["gallery-select-all"].disabled = disabled || !galleryItems(state.shots, progress(), state.galleryFilter).length;
   ui["gallery-export-originals"].disabled = disabled || !selectionCount;
+  ui["gallery-airdrop"].disabled = disabled || !selectionCount;
   ui["gallery-export-framed"].disabled = disabled || !selectionCount || !slots || selectionCount % slots !== 0;
   ui["gallery-export-framed"].title = slots > 1 ? "Select photos in groups of " + slots + " for complete layouts." : "";
   ui["remove-artwork"].disabled = !state.artworkUrl;
@@ -172,6 +177,7 @@ function updateControls() {
   ui["review-layout"].disabled = disabled;
   ui["export-layout"].disabled = disabled || !completeLayout();
   ui["share-layout"].disabled = ui["export-layout"].disabled;
+  ui["airdrop-layout"].disabled = ui["export-layout"].disabled;
   ui["printer-select"].disabled = state.busy || !printerAvailable();
   for (const id of ["preview-copies", "print-copies", "auto-print"]) ui[id].disabled = disabled;
   ui["test-print"].disabled = disabled || !printerAvailable();
@@ -405,7 +411,7 @@ function renderGallery() {
       badge.textContent = "In layout · " + placements.map(({ index }) => "Photo " + (index + 1)).join(", ");
       item.append(badge);
     }
-    const star = button(shot.favorite ? "?" : "?", () => toggleFavorite(shot.id, true), "favorite-star");
+    const star = button("", () => toggleFavorite(shot.id, true), "favorite-star");
     star.classList.toggle("is-favorite", shot.favorite);
     star.setAttribute("aria-label", "Favorite photo taken at " + shotTime(shot));
     star.setAttribute("aria-pressed", String(Boolean(shot.favorite)));
@@ -418,7 +424,7 @@ function renderGallery() {
 function renderGalleryDetail() {
   const shot = selectedPhoto();
   const favorite = ui["gallery-favorite"];
-  favorite.textContent = shot?.favorite ? "? Favorited" : "? Favorite";
+  favorite.textContent = shot?.favorite ? "Favorited" : "Favorite";
   favorite.setAttribute("aria-pressed", String(Boolean(shot?.favorite)));
   favorite.classList.toggle("is-favorite", Boolean(shot?.favorite));
   const detail = ui["gallery-detail-photo"];
@@ -809,6 +815,9 @@ function finishDrag(event) {
 function resetCamera() {
   cameraNotice("Camera off");
   ui["camera-controls"].replaceChildren();
+  ui["camera-flash"].replaceChildren();
+  ui["camera-flash-field"].hidden = true;
+  ui["live-camera-settings"].hidden = true;
   state.camera?.getTracks().forEach((track) => track.stop());
   state.camera = null;
   state.stillCapture = null;
@@ -824,6 +833,7 @@ function renderCaptureSource() {
   const tether = tetherSelected();
   const label = ui.capture.querySelector(".capture-label");
   label.textContent = tether ? "Wait for Camera Photo" : "Capture";
+  ui["start-camera"].hidden = tether;
   ui["countdown-seconds"].closest("label").hidden = tether;
   ui["grid-enabled"].closest("label").hidden = tether;
   document.querySelector("[data-tether-settings]").hidden = !tether;
@@ -832,24 +842,40 @@ function renderCaptureSource() {
     const ready = Boolean(state.tetherFolder);
     cameraNotice(ready ? "Sony Remote configured" : "Sony Remote setup", ready ? "good" : "warning");
     ui["camera-status"].textContent = ready
-      ? "Click Wait for Camera Photo, then take a still in Sony Imaging Edge Remote."
+      ? "Click Wait for Camera Photo, then release the shutter in Sony Imaging Edge Remote."
       : "Set the JPEG save folder in Sony Imaging Edge Remote, then choose that folder here.";
-    ui["capture-quality"].textContent = "Original JPEG captured with Sony Remote. Select a video device for live preview in the booth.";
+    ui["capture-quality"].textContent = "Use Sony Remote live view. The camera controls the flash during the still exposure.";
   } else {
     ui["camera-status"].textContent = "Start the camera to see its live preview.";
     ui["capture-quality"].textContent = "Start the camera to check the available photo resolution.";
   }
   updateControls();
 }
+function explicitCameraId() {
+  return state.cameraSource.startsWith("camera:") ? state.cameraSource.slice("camera:".length) : "";
+}
+function selectCameraSource(value) {
+  state.cameraSource = value;
+  preference("captureSource", value);
+}
 function renderCameraDevices({ devices, limited }) {
   if (!limited) listedCameras.clear();
   for (const { deviceId, label } of devices) {
     listedCameras.set(deviceId, label || listedCameras.get(deviceId) || "");
   }
-  const chosen = state.cameraId || ui["camera-select"].value || preference("camera");
-  ui["camera-select"].replaceChildren(option("", "Choose a camera"),
-    ...Array.from(listedCameras, ([id, label], index) => option(id, label || "Camera " + (index + 1))));
-  ui["camera-select"].value = listedCameras.has(chosen) ? chosen : "";
+  const selectedId = explicitCameraId();
+  if (selectedId && !limited && !listedCameras.has(selectedId)) selectCameraSource("auto");
+  const activeLabel = state.camera?.active ? listedCameras.get(state.cameraId) || state.camera.getVideoTracks()[0]?.label : "";
+  const choices = [option("auto", activeLabel ? "Automatic · " + activeLabel : "Automatic")];
+  for (const [index, [id, label]] of [...listedCameras].entries()) {
+    choices.push(option("camera:" + id, label || "Camera " + (index + 1)));
+  }
+  if (selectedId && limited && !listedCameras.has(selectedId)) {
+    choices.push(option(state.cameraSource, activeLabel || "Previously selected camera"));
+  }
+  choices.push(option("tether", "Sony Remote (full-resolution / flash)"));
+  ui["capture-source"].replaceChildren(...choices);
+  ui["capture-source"].value = state.cameraSource;
 }
 function cameraAccessError(error) {
   const privacySettings = /Mac/i.test(navigator.platform)
@@ -857,7 +883,7 @@ function cameraAccessError(error) {
     : "Windows Settings → Privacy & security → Camera";
   return ({
     NotAllowedError: "Allow camera access in " + privacySettings + ", then refresh.",
-    NotFoundError: "No video device found. Enable USB Streaming or phone webcam mode, then refresh.",
+    NotFoundError: "No camera found. Enable USB Streaming or phone webcam mode, then refresh.",
     NotReadableError: "The camera is busy or unavailable. Close other apps using it, then try again.",
     OverconstrainedError: "The selected camera is unavailable. Refresh the camera list.",
   })[error.name] ?? ("Camera access failed. " + error.message);
@@ -877,26 +903,62 @@ async function refreshCameras({ requestAccess = false } = {}) {
     updateControls();
   }
   try {
-    const result = await listVideoDevices(mediaDevices, { requestAccess: requestAccess && !state.camera?.active });
+    const result = await listVideoDevices(mediaDevices, {
+      requestAccess: requestAccess && !state.camera?.active && !tetherSelected(),
+    });
     if (revision !== cameraListRevision) return;
     renderCameraDevices(result);
     const count = listedCameras.size;
     if (result.limited && ![...listedCameras.values()].some(Boolean)) {
       status.textContent = "Select Refresh Cameras to allow access and show device names.";
     } else if (count === 0) {
-      status.textContent = "No video device found. Connect a camera in webcam mode, then refresh.";
+      status.textContent = "No live camera found. Enable USB Streaming or webcam mode.";
     } else {
-      status.textContent = count === 1 ? "1 camera available" : count + " cameras available";
+      status.textContent = count === 1 ? "1 camera detected" : count + " cameras detected";
     }
+    const { deviceId } = chooseVideoDevice(result.devices, {
+      explicitDeviceId: explicitCameraId(),
+      activeDeviceId: state.cameraId,
+      previousDeviceIds,
+      savedDeviceId: preference("camera"),
+      limited: result.limited,
+    });
+    if (!result.limited) {
+      previousDeviceIds = result.devices.map((device) => device.deviceId);
+      if (pendingCameraId && !previousDeviceIds.includes(pendingCameraId)) pendingCameraId = null;
+    }
+    if (state.liveWanted && !tetherSelected() && (deviceId || requestAccess && result.limited)
+      && (!state.camera?.active || deviceId !== state.cameraId)) pendingCameraId = deviceId;
   } catch (error) {
     if (revision !== cameraListRevision) return;
     if (error.name === "NotFoundError") renderCameraDevices({ devices: [], limited: false });
     status.textContent = cameraAccessError(error);
+    if (state.liveWanted && !state.camera?.active && !tetherSelected()) {
+      ui["camera-status"].textContent = status.textContent;
+    }
   } finally {
     if (requestAccess) {
       state.cameraDiscovering = false;
       updateControls();
     }
+    startPendingCamera();
+  }
+}
+function startPendingCamera() {
+  if (pendingCameraId === null || !state.liveWanted || tetherSelected()
+    || state.busy || state.cameraBusy || state.cameraDiscovering) return;
+  const id = pendingCameraId;
+  pendingCameraId = null;
+  if (!state.camera?.active || state.cameraId !== id) void startCamera(id);
+}
+function beginLiveCamera() {
+  state.liveWanted = true;
+  const id = explicitCameraId();
+  if (id) {
+    pendingCameraId = id;
+    startPendingCamera();
+  } else {
+    void refreshCameras({ requestAccess: true });
   }
 }
 function cameraMode() {
@@ -919,23 +981,20 @@ async function startCamera(id) {
     ui["camera-status"].textContent = "Camera access is unavailable. Open the Event Photo Booth desktop app.";
     return;
   }
-  if (state.cameraBusy || state.cameraDiscovering) return;
+  if (state.cameraBusy || state.cameraDiscovering || tetherSelected()) return;
   state.cameraBusy = true;
   resetCamera();
-  if (tetherSelected()) {
-    ui["capture-source"].value = "video";
-    preference("captureSource", "video");
-    renderCaptureSource();
-  }
   cameraNotice("Starting camera…", "warning");
   ui["camera-status"].textContent = "Starting camera…";
   updateControls();
   try {
-    const highResolution = ui["capture-source"].value === "video-4k";
-    const video = { width: { ideal: highResolution ? 3840 : 1920 }, height: { ideal: highResolution ? 2160 : 1080 },
-      frameRate: { ideal: 30 }, resizeMode: { ideal: "none" } };
-    if (id) video.deviceId = { exact: id };
-    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(videoConstraints(id));
+    } catch (error) {
+      if (error.name !== "OverconstrainedError" || error.constraint && error.constraint !== "frameRate") throw error;
+      stream = await navigator.mediaDevices.getUserMedia(videoConstraints(id, { requireSmooth: false }));
+    }
     state.camera = stream;
     const track = stream.getVideoTracks()[0];
     state.cameraId = track.getSettings().deviceId ?? id;
@@ -950,7 +1009,7 @@ async function startCamera(id) {
       if (state.camera !== stream) return;
       resetCamera();
       cameraNotice("Camera disconnected", "warning");
-      ui["camera-status"].textContent = "Camera disconnected. Connect it and start the preview again.";
+      ui["camera-status"].textContent = "Camera disconnected. Connect a camera to resume the preview.";
       updateControls();
       void refreshCameras();
     }, { once: true });
@@ -960,6 +1019,7 @@ async function startCamera(id) {
     ui["camera-empty"].hidden = true;
     ui["live-status"].hidden = false;
     ui["stop-camera"].hidden = false;
+    ui["live-camera-settings"].hidden = false;
     cameraNotice("Camera live", "good");
     renderCameraControls(track);
     cameraMode();
@@ -967,7 +1027,15 @@ async function startCamera(id) {
     void probeStillCapture(track, { width: preview.videoWidth, height: preview.videoHeight }).then((still) => {
       if (state.camera !== stream || !still) return;
       state.stillCapture = still;
-      ui["capture-quality"].textContent = "Camera still capture available · up to " + still.width + " × " + still.height + " px";
+      const size = still.width && still.height ? " · up to " + still.width + " × " + still.height + " px" : "";
+      ui["capture-quality"].textContent = "Camera still capture available" + size;
+      if (still.fillLightModes.some((mode) => mode !== "off")) {
+        const labels = { off: "Off", auto: "Auto", flash: "On" };
+        ui["camera-flash"].replaceChildren(option("", "Camera default"),
+          ...still.fillLightModes.map((mode) => option(mode, labels[mode])));
+        if (still.fillLightModes.includes("off")) ui["camera-flash"].value = "off";
+        ui["camera-flash-field"].hidden = false;
+      }
     });
     void refreshCameras();
   } catch (error) {
@@ -977,6 +1045,7 @@ async function startCamera(id) {
   } finally {
     state.cameraBusy = false;
     updateControls();
+    startPendingCamera();
   }
 }
 function cameraNotice(text, tone = "") {
@@ -1018,12 +1087,6 @@ function renderCameraControls(track) {
     label.append(input);
     controls.append(label);
   }
-  if (!controls.childElementCount) {
-    const text = document.createElement("p");
-    text.className = "field-hint";
-    text.textContent = "This camera does not expose extra controls to the desktop app.";
-    controls.append(text);
-  }
 }
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -1045,7 +1108,7 @@ async function capture() {
         updateControls();
         await draftWrites;
         if (!state.tetherPending || !(await api.armTetherCapture(eventId))) return;
-        ui["camera-status"].textContent = "Waiting for a new JPEG. Take the photo in Sony Imaging Edge Remote.";
+        ui["camera-status"].textContent = "Waiting for a JPEG. Release the Sony shutter in Imaging Edge Remote.";
         report("Ready to receive the Sony JPEG.", "good");
         shot = await api.receiveTetherCapture();
         if (!shot) return;
@@ -1060,7 +1123,9 @@ async function capture() {
           await sleep(1000);
         }
         if (!cameraAvailable() || stream.getVideoTracks()[0]?.muted) throw new Error("Capture canceled because the camera signal is unavailable.");
-        photo = await captureCameraPhoto({ video, still: state.stillCapture, isCameraAvailable: cameraAvailable });
+        photo = await captureCameraPhoto({
+          video, still: state.stillCapture, fillLightMode: ui["camera-flash"].value, isCameraAvailable: cameraAvailable,
+        });
         await draftWrites;
         shot = await api.capture(eventId, photo.bytes);
         const label = photo.source === "still" ? "Camera still" : "Video frame";
@@ -1156,8 +1221,9 @@ function renderPrinterSummary() {
   const mismatch = details?.paperStatus === "mismatch";
   const label = !printerAvailable() ? (state.printersReady ? "No printer found" : "Printer check pending") :
     unavailable ? "Printer unavailable" : mismatch ? "Check printer paper" :
-    details?.status ? "Printer · " + details.status : device ? "Printer selected" : "Printers available";
+    device ? "Printer selected" : "Printers available";
   statusChip("printer-chip", label, !printerAvailable() || unavailable || mismatch ? "warning" : "");
+  ui["printer-chip"].title = message;
   const paperMatches = details?.paperStatus === "verified";
   const entries = [
     [state.template ? "Layout: " + ui["print-paper"].textContent : "Select an event to check paper.", Boolean(state.template)],
@@ -1328,6 +1394,8 @@ async function outputPage(kind, automatic = null) {
       if (await api.exportLayout(bytes)) report("Layout exported as JPEG.", "good");
     } else if (kind === "share") {
       report(await api.shareLayout(bytes), "good");
+    } else if (kind === "airdrop") {
+      report(await api.airDropLayout(bytes), "good");
     } else {
       try {
         const result = await api.printPage(bytes, paper, automatic?.printer || currentPrinter()?.name, {
@@ -1467,16 +1535,20 @@ function bindEventsAndCamera() {
   on("reveal-library", "click", () => run(() => api.revealLibrary()));
 
   const source = preference("captureSource");
-  if (["video", "video-4k", "tether"].includes(source)) ui["capture-source"].value = source;
+  if (source === "tether" || source?.startsWith("camera:")) state.cameraSource = source;
+  renderCameraDevices({ devices: [], limited: true });
   renderCaptureSource();
   on("capture-source", "change", () => {
-    const restart = Boolean(state.camera) && !tetherSelected();
-    const id = state.cameraId;
-    resetCamera();
-    preference("captureSource", ui["capture-source"].value);
-    renderCaptureSource();
-    if (restart) void startCamera(id);
-    else void refreshCameras();
+    selectCameraSource(ui["capture-source"].value);
+    if (tetherSelected()) {
+      state.liveWanted = false;
+      pendingCameraId = null;
+      resetCamera();
+      renderCaptureSource();
+    } else {
+      if (!state.camera?.active) renderCaptureSource();
+      beginLiveCamera();
+    }
   });
   on("choose-tether-folder", "click", () => run(async () => {
     const folder = await api.chooseTetherFolder();
@@ -1491,18 +1563,12 @@ function bindEventsAndCamera() {
     void api.cancelTetherCapture().then(() => report("Camera capture canceled."), reportError);
   });
   on("refresh-cameras", "click", () => refreshCameras({ requestAccess: true }));
-  on("start-camera", "click", () => startCamera(ui["camera-select"].value));
-  on("camera-select", "change", () => {
-    if (ui["camera-select"].value) void startCamera(ui["camera-select"].value);
-    else {
-      state.cameraId = "";
-      resetCamera();
-      ui["camera-status"].textContent = "Start the camera to see its live preview.";
-      updateControls();
-    }
-  });
+  on("start-camera", "click", beginLiveCamera);
   on("stop-camera", "click", () => {
+    state.liveWanted = false;
+    pendingCameraId = null;
     resetCamera();
+    renderCameraDevices({ devices: [], limited: true });
     ui["camera-status"].textContent = "Camera stopped.";
     updateControls();
   });
@@ -1578,6 +1644,9 @@ function bindGalleryAndPreview() {
     const exported = await api.exportPhotos(state.event.id, selectedShots().map(({ id }) => id));
     if (exported?.length) report(exported.length + " original photos exported.", "good");
   }));
+  on("gallery-airdrop", "click", () => run(async () => {
+    report(await api.airDropPhotos(state.event.id, selectedShots().map(({ id }) => id)), "good");
+  }));
   on("gallery-export-framed", "click", () => run(async () => {
     const spec = currentSpec();
     const groups = framedGroups(selectedShots(), spec.slotIds.length);
@@ -1634,6 +1703,7 @@ function bindGalleryAndPreview() {
   on("show-original", "click", () => setPreviewMode("original"));
   on("export-layout", "click", () => outputPage("export"));
   on("share-layout", "click", () => outputPage("share"));
+  on("airdrop-layout", "click", () => outputPage("airdrop"));
   on("zoom-out", "click", () => scaleCrop(1 / 1.15));
   on("zoom-in", "click", () => scaleCrop(1.15));
   on("preview-slots", "pointerdown", startDrag);
@@ -1950,6 +2020,10 @@ if (api) {
   });
   void refreshPrinters();
   void refreshCameras();
+  void api.getSharingCapabilities().then(({ airDrop }) => {
+    ui["gallery-airdrop"].hidden = !airDrop;
+    ui["airdrop-layout"].hidden = !airDrop;
+  }).catch(reportError);
 } else {
   report("Open this window from the Event Photo Booth desktop app.", "error");
 }

@@ -6,6 +6,7 @@ const methods = [
   "getTetherFolder", "chooseTetherFolder", "armTetherCapture", "receiveTetherCapture", "cancelTetherCapture",
   "exportOriginal", "exportLayout", "listPrinters", "printPage",
   "listPrintJobs", "reprintJob", "getPrinterDetails", "sharePhoto", "shareLayout", "revealPhoto", "exportPhotos", "exportFramed",
+  "getSharingCapabilities", "airDropPhotos", "airDropLayout",
 ];
 
 const api = Object.fromEntries(methods.map((method) => [method, (...args) => ipcRenderer.invoke("booth:" + method, ...args)]));

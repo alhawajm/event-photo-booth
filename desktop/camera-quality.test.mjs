@@ -81,6 +81,34 @@ test("requests advertised dimensions and preserves the native JPEG at its actual
   });
 });
 
+test("captures a flash exposure even when the still mode is the same size as preview", async () => {
+  const jpeg = jpegHeader(1920, 1080);
+  class FlashCamera {
+    async getPhotoCapabilities() {
+      return { imageWidth: { max: 1920 }, imageHeight: { max: 1080 }, fillLightMode: ["off", "flash"] };
+    }
+    async takePhoto(options) {
+      assert.deepEqual(options, { imageWidth: 1920, imageHeight: 1080, fillLightMode: "flash" });
+      return new Blob([jpeg], { type: "image/jpeg" });
+    }
+  }
+  const still = await probeStillCapture(track, preview, { ImageCaptureType: FlashCamera });
+  assert.deepEqual(still.fillLightModes, ["off", "flash"]);
+  const photo = await captureCameraPhoto({ video, still, fillLightMode: "flash" });
+  assert.equal(photo.source, "still");
+  assert.deepEqual(new Uint8Array(photo.bytes), jpeg);
+});
+
+test("reports an unsuccessful flash exposure without substituting a video frame", async () => {
+  const neverCanvas = () => assert.fail("A video frame cannot replace a requested flash exposure.");
+  const still = {
+    fillLightModes: ["auto", "flash"],
+    capture: { takePhoto: async () => { throw new Error("Flash is not ready"); } },
+  };
+  await assert.rejects(captureCameraPhoto({ video, still, fillLightMode: "auto", createCanvas: neverCanvas }), /could not take a flash photo/);
+  await assert.rejects(captureCameraPhoto({ video, fillLightMode: "flash", createCanvas: neverCanvas }), /does not expose/);
+});
+
 test("falls back to a highest quality JPEG at the active video dimensions", async () => {
   const cases = [
     null,

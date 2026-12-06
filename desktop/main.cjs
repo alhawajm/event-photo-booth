@@ -38,6 +38,8 @@ let activePrintRequest;
 let tetherFolder = null;
 let tetherCapture;
 const shareMenus = new Set();
+const airDropUnavailable = "AirDrop is available on macOS. Use Share or Export on Windows.";
+const airDropChooser = "Choose AirDrop in the macOS sharing menu.";
 const printImages = new Map();
 
 function mediaUrl(kind, id, name) {
@@ -267,6 +269,24 @@ function handlers() {
     async revealPhoto(id, shotId) {
       shell.showItemInFolder(await library.photoPath(id, shotId, { galleryOnly: true }));
     },
+    getSharingCapabilities: () => ({
+      airDrop: process.platform === "darwin",
+      platform: process.platform,
+      message: process.platform === "darwin" ? airDropChooser : airDropUnavailable,
+    }),
+    async airDropPhotos(id, shotIds) {
+      if (process.platform !== "darwin") return airDropUnavailable;
+      if (!Array.isArray(shotIds) || !shotIds.length || shotIds.length > 200 || new Set(shotIds).size !== shotIds.length) {
+        throw new Error("Select between 1 and 200 different photos to share.");
+      }
+      const files = await Promise.all(shotIds.map((shotId) => library.photoPath(id, shotId, { galleryOnly: true })));
+      return shareFiles(files, airDropChooser);
+    },
+    async airDropLayout(bytes) {
+      if (process.platform !== "darwin") return airDropUnavailable;
+      const file = await layoutShareFile(jpeg(imageBytes(bytes)));
+      return shareFiles([file], airDropChooser);
+    },
     async sharePhoto(id, shotId) {
       const file = await library.photoPath(id, shotId, { galleryOnly: true });
       if (process.platform === "darwin") return shareFiles([file]);
@@ -279,10 +299,7 @@ function handlers() {
         clipboard.writeImage(decodeImage(data));
         return "Layout copied to the clipboard. Paste it into your sharing app.";
       }
-      const directory = await fs.mkdtemp(path.join(app.getPath("temp"), "event-photo-booth-share-"));
-      const file = path.join(directory, "Layout.jpg");
-      await fs.writeFile(file, data, { flag: "wx", mode: 0o600 });
-      return shareFiles([file]);
+      return shareFiles([await layoutShareFile(data)]);
     },
     async exportPhotos(id, shotIds) {
       if (!Array.isArray(shotIds) || !shotIds.length || shotIds.length > 200 || new Set(shotIds).size !== shotIds.length) {
@@ -329,11 +346,23 @@ function handlers() {
   };
 }
 
-function shareFiles(files) {
+async function layoutShareFile(data) {
+  const directory = await fs.mkdtemp(path.join(app.getPath("temp"), "event-photo-booth-share-"));
+  const file = path.join(directory, "Layout.jpg");
+  await fs.writeFile(file, data, { flag: "wx", mode: 0o600 });
+  return file;
+}
+
+function shareFiles(files, message = "System sharing options opened. Delivery depends on the service you choose.") {
   const menu = new ShareMenu({ filePaths: files });
   shareMenus.add(menu);
-  menu.popup({ window: mainWindow, callback: () => shareMenus.delete(menu) });
-  return "System sharing options opened. Delivery depends on the service you choose.";
+  try {
+    menu.popup({ window: mainWindow, callback: () => shareMenus.delete(menu) });
+  } catch (error) {
+    shareMenus.delete(menu);
+    throw error;
+  }
+  return message;
 }
 
 async function chooseExportFolder(title) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listVideoDevices } from "./camera-devices.mjs";
+import { chooseVideoDevice, listVideoDevices, videoConstraints } from "./camera-devices.mjs";
 
 const video = (deviceId, label) => ({ kind: "videoinput", deviceId, label, groupId: "ignored" });
 const forbiddenStream = () => assert.fail("An unrequested camera stream was opened.");
@@ -121,4 +121,77 @@ test("propagates permission and missing-camera errors without retrying access", 
     await assert.rejects(listVideoDevices(mediaDevices, { requestAccess: true }), error);
     assert.equal(attempts, 1);
   }
+});
+
+const builtIn = { deviceId: "built-in", label: "Integrated Camera" };
+const sony = { deviceId: "sony", label: "Sony ZV-E10M2" };
+const replacement = { deviceId: "replacement", label: "USB Camera by Another Manufacturer" };
+const virtual = { deviceId: "virtual", label: "OBS Virtual Camera" };
+const infrared = { deviceId: "infrared", label: "Integrated IR Camera" };
+
+test("honors explicit selection even when a different physical camera arrived", () => {
+  assert.deepEqual(chooseVideoDevice([builtIn, virtual, replacement], {
+    explicitDeviceId: virtual.deviceId,
+    activeDeviceId: builtIn.deviceId,
+    previousDeviceIds: [builtIn.deviceId, virtual.deviceId],
+  }), { deviceId: virtual.deviceId, reason: "explicit" });
+});
+
+test("auto-switches to a newly attached camera without a manufacturer allowlist", () => {
+  assert.deepEqual(chooseVideoDevice([builtIn, virtual, replacement], {
+    activeDeviceId: builtIn.deviceId,
+    previousDeviceIds: new Set([builtIn.deviceId]),
+    savedDeviceId: builtIn.deviceId,
+  }), { deviceId: replacement.deviceId, reason: "newly-connected" });
+});
+
+test("keeps an active camera when a list is redacted or reports only a new virtual input", () => {
+  assert.deepEqual(chooseVideoDevice([], { activeDeviceId: sony.deviceId, limited: true }), {
+    deviceId: sony.deviceId, reason: "limited",
+  });
+  assert.deepEqual(chooseVideoDevice([builtIn, virtual], {
+    activeDeviceId: builtIn.deviceId, previousDeviceIds: [builtIn.deviceId],
+  }), { deviceId: builtIn.deviceId, reason: "active" });
+});
+
+test("prefers a known Sony at startup and otherwise respects a usable saved camera", () => {
+  assert.deepEqual(chooseVideoDevice([builtIn, sony], { savedDeviceId: builtIn.deviceId }), {
+    deviceId: sony.deviceId, reason: "preferred",
+  });
+  assert.deepEqual(chooseVideoDevice([builtIn, replacement], { savedDeviceId: replacement.deviceId }), {
+    deviceId: replacement.deviceId, reason: "saved",
+  });
+  assert.deepEqual(chooseVideoDevice([builtIn, replacement], { savedDeviceId: builtIn.deviceId }), {
+    deviceId: replacement.deviceId, reason: "preferred",
+  });
+});
+
+test("falls back to a real camera after disconnect and offers IR or virtual devices if alone", () => {
+  assert.deepEqual(chooseVideoDevice([infrared, virtual, builtIn], {
+    activeDeviceId: sony.deviceId,
+    previousDeviceIds: [infrared.deviceId, virtual.deviceId, builtIn.deviceId, sony.deviceId],
+    savedDeviceId: virtual.deviceId,
+  }), { deviceId: builtIn.deviceId, reason: "default" });
+  assert.deepEqual(chooseVideoDevice([virtual], { savedDeviceId: virtual.deviceId }), {
+    deviceId: virtual.deviceId, reason: "saved",
+  });
+  assert.deepEqual(chooseVideoDevice([], { activeDeviceId: sony.deviceId }), {
+    deviceId: "", reason: "none",
+  });
+});
+
+test("asks for native high-resolution video and permits a more flexible frame-rate retry", () => {
+  assert.deepEqual(videoConstraints(sony.deviceId), {
+    audio: false,
+    video: {
+      deviceId: { exact: sony.deviceId },
+      width: { ideal: 3840 }, height: { ideal: 2160 },
+      frameRate: { min: 24, ideal: 30 }, resizeMode: { ideal: "none" },
+    },
+  });
+  const retry = videoConstraints("", { requireSmooth: false });
+  assert.equal(retry.audio, false);
+  assert.deepEqual(retry.video.frameRate, { ideal: 30 });
+  assert.equal(retry.video.deviceId, undefined);
+  assert.deepEqual(retry.video.width, { ideal: 3840 });
 });

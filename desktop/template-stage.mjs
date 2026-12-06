@@ -190,6 +190,10 @@ export function createTemplateStage({ container, canvas, overlay, onSelect, onAd
     const select = owner.createElement("button");
     select.type = "button";
     select.className = "template-slot-select";
+    const pill = owner.createElement("span");
+    pill.className = "slot-pill";
+    pill.setAttribute("aria-hidden", "true");
+    select.append(pill);
     element.append(select);
     const handles = corners.map(([corner]) => {
       const handle = owner.createElement("button");
@@ -205,7 +209,7 @@ export function createTemplateStage({ container, canvas, overlay, onSelect, onAd
     rotate.dataset.rotate = "true";
     element.append(rotate);
     overlay.insertBefore(element, draft);
-    return { element, select, handles, rotate, slot: null };
+    return { element, select, pill, handles, rotate, slot: null };
   }
 
   function photosForView() {
@@ -286,7 +290,7 @@ export function createTemplateStage({ container, canvas, overlay, onSelect, onAd
           entries.set(slot.id, entry);
         }
         const label = "Slot " + (index + 1);
-        entry.select.textContent = label;
+        entry.pill.textContent = label;
         entry.select.dataset.filled = String(Boolean(view.photos?.[index]));
         entry.select.setAttribute("aria-label", label + ". Use arrow keys to move.");
         entry.handles.forEach((handle, corner) => handle.setAttribute(
