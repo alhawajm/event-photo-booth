@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' file: data: blob: booth:; media-src 'self' blob:; object-src 'none'; base-uri 'none'">
+  <title>Event Photo Booth</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./renderer.mjs"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="event-controls">
+      <span class="brand-mark" aria-hidden="true"><span></span></span>
+      <h1 class="sr-only">Event Photo Booth</h1>
+      <label class="sr-only" for="event-select">Current event</label>
+      <select id="event-select"><option value="">No events</option></select>
+      <button id="new-event" type="button" class="new-event">New Event</button>
+    </div>
+    <nav class="tab-strip" role="tablist" aria-label="Photo booth workspace">
+      <button id="camera-tab" type="button" role="tab" aria-controls="camera-panel" aria-selected="true"><span class="tab-icon icon-camera" aria-hidden="true"></span>Camera</button>
+      <button id="preview-tab" type="button" role="tab" aria-controls="preview-panel" aria-selected="false" tabindex="-1"><span class="tab-icon icon-preview" aria-hidden="true"></span>Preview</button>
+      <button id="gallery-tab" type="button" role="tab" aria-controls="gallery-panel" aria-selected="false" tabindex="-1"><span class="tab-icon icon-gallery" aria-hidden="true"></span>Gallery</button>
+      <button id="template-tab" type="button" role="tab" aria-controls="template-panel" aria-selected="false" tabindex="-1"><span class="tab-icon icon-template" aria-hidden="true"></span>Template</button>
+      <button id="print-tab" type="button" role="tab" aria-controls="print-panel" aria-selected="false" tabindex="-1"><span class="tab-icon icon-printer" aria-hidden="true"></span>Print</button>
+    </nav>
+    <div class="toolbar-health">
+      <span id="camera-chip" class="status-chip" role="status">Camera off</span>
+      <span id="printer-chip" class="status-chip" role="status">Checking printers…</span>
+      <details id="library-menu" class="menu">
+        <summary>Library <span aria-hidden="true">⌄</span></summary>
+        <div class="menu-items">
+          <button id="rename-event" type="button">Rename Event…</button>
+          <button id="refresh-library" type="button">Refresh Library</button>
+          <button id="reveal-library" type="button">Show Library Folder</button>
+          <button id="choose-library" type="button">Choose Library Folder…</button>
+        </div>
+      </details>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section id="camera-panel" class="tab-panel" role="tabpanel" aria-labelledby="camera-tab">
+      <div class="primary-column camera-main">
+        <div id="camera-stage" class="camera-stage stage">
+          <div class="camera-frame">
+            <video id="camera-video" autoplay muted playsinline hidden aria-label="Live camera preview"></video>
+            <div id="camera-grid" class="camera-grid" aria-hidden="true" hidden></div>
+          </div>
+          <span id="live-status" class="live-status stage-label" hidden>Live</span>
+          <span id="camera-mode" class="technical stage-label" aria-label="Camera format"></span>
+          <div id="camera-empty" class="empty">
+            <span class="empty-icon camera-icon" aria-hidden="true"></span>
+            <p id="camera-status">Start the camera to see its live preview.</p>
+            <button id="start-camera" type="button" class="primary">Start Camera</button>
+          </div>
+          <div id="countdown-display" class="countdown-display" role="status" aria-live="assertive" hidden></div>
+          <div id="capture-toast" class="capture-toast" role="status" hidden></div>
+        </div>
+        <div class="camera-footer">
+          <button id="capture" type="button" class="primary capture-button" disabled>
+            <span class="capture-label">Capture</span><kbd id="capture-shortcut">Ctrl + Enter</kbd>
+          </button>
+          <label class="inline-option" for="countdown-seconds">Countdown
+            <select id="countdown-seconds"><option value="0">Off</option><option value="3">3 s</option><option value="5">5 s</option></select>
+          </label>
+          <label class="checkbox grid-option"><input id="grid-enabled" type="checkbox" checked><span>Grid</span></label>
+          <button id="cancel-tether-capture" type="button" class="danger" hidden>Cancel Capture</button>
+        </div>
+      </div>
+      <aside class="tool-rail" aria-label="Camera and current layout">
+        <section class="card">
+          <h2 id="camera-heading">Camera</h2>
+          <label class="field-hint camera-source-label" for="capture-source">Capture source</label>
+          <select id="capture-source" aria-describedby="capture-quality">
+            <option value="video">USB / Webcam (up to 1080p)</option>
+            <option value="video-4k">USB / Webcam (up to 4K)</option>
+            <option value="tether">Sony Remote JPEG</option>
+          </select>
+          <p id="capture-quality" class="field-hint" role="status">Start the camera to check the available photo resolution.</p>
+          <div class="capture-device-settings" data-video-settings>
+            <div class="card-header">
+              <label class="field-hint" for="camera-select">Video device</label>
+              <button id="refresh-cameras" type="button" class="quiet">Refresh</button>
+            </div>
+            <select id="camera-select"><option value="">Choose a camera</option></select>
+            <div id="camera-controls" class="camera-controls"></div>
+            <button id="stop-camera" type="button" class="quiet" hidden>Stop Camera</button>
+          </div>
+          <div class="capture-device-settings" data-tether-settings hidden>
+            <button id="choose-tether-folder" type="button">Choose Sony Remote Folder&hellip;</button>
+            <p id="tether-folder" class="field-hint tether-folder" role="status">No folder selected.</p>
+            <p class="field-hint">Use the folder where Imaging Edge Remote saves its JPEGs.</p>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2>This Layout</h2></div>
+          <div id="layout-progress" class="layout-progress" aria-live="polite"></div>
+          <div class="row wrap">
+            <button id="review-layout" type="button">Review Layout</button>
+            <button id="next-layout" type="button" class="quiet">Next Layout</button>
+          </div>
+          <label class="checkbox">
+            <input id="auto-preview" type="checkbox"><span>Open Preview when the layout is full</span>
+          </label>
+        </section>
+        <section class="card">
+          <div class="card-header">
+            <h2>Recent Photos</h2>
+            <button id="open-gallery" type="button" class="quiet accent-text">See Gallery</button>
+          </div>
+          <div id="camera-recent" class="camera-recent"></div>
+        </section>
+      </aside>
+    </section>
+
+    <section id="preview-panel" class="tab-panel" role="tabpanel" aria-labelledby="preview-tab" hidden>
+      <div class="primary-column preview-main">
+        <div class="stage-toolbar">
+          <h2 id="preview-heading" class="sr-only">Print Preview</h2>
+          <div class="segmented" aria-label="Preview mode">
+            <button id="show-layout" type="button" aria-pressed="true">Framed</button>
+            <button id="show-original" type="button" aria-pressed="false">Original</button>
+          </div>
+          <span id="layout-ready" class="status-chip" role="status">Layout incomplete</span>
+          <span id="layout-status" class="technical stage-summary" aria-live="polite"></span>
+        </div>
+        <div id="print-stage" class="print-stage stage">
+          <div id="preview-empty" class="empty">
+            <span class="empty-icon sheet-icon" aria-hidden="true"></span>
+            <p>Create or select an event to preview its layout.</p>
+          </div>
+          <div id="preview-page" class="preview-page paper-sheet" hidden>
+            <canvas id="preview-canvas" aria-label="Print layout preview"></canvas>
+            <div id="preview-slots" class="preview-slots"></div>
+          </div>
+          <img id="original-preview" alt="Selected original photo" hidden>
+        </div>
+        <div class="preview-footer">
+          <button id="zoom-out" type="button" class="icon-button" aria-label="Zoom photo out">−</button>
+          <button id="zoom-in" type="button" class="icon-button" aria-label="Zoom photo in">+</button>
+          <button id="reset-crop" type="button">Reset Crop</button>
+          <span class="field-hint">Drag a photo to reposition it.</span>
+        </div>
+      </div>
+      <aside class="tool-rail" aria-label="Layout photos and printing">
+        <section class="card">
+          <h2>Photos in This Layout</h2>
+          <div id="preview-slot-list" class="preview-slot-list"></div>
+          <fieldset id="crop-fields" class="flat-fieldset">
+            <legend>Selected Photo Crop</legend>
+            <div class="form-grid">
+              <label for="crop-zoom">Zoom (%)</label>
+              <input id="crop-zoom" type="number" min="1" max="10000" step="1">
+              <label for="crop-pan-x">Horizontal (%)</label>
+              <input id="crop-pan-x" type="number" min="-100" max="100" step="1">
+              <label for="crop-pan-y">Vertical (%)</label>
+              <input id="crop-pan-y" type="number" min="-100" max="100" step="1">
+            </div>
+          </fieldset>
+        </section>
+        <section class="card">
+          <h2>Share Layout</h2>
+          <div class="row wrap">
+            <button id="share-layout" type="button">Share…</button>
+            <button id="export-layout" type="button">Export Layout…</button>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-header">
+            <h2>Print Layout</h2><button id="open-print-settings" type="button" class="quiet accent-text">Settings</button>
+          </div>
+          <p id="preview-printer-summary" class="field-hint">Check printer settings before printing.</p>
+          <label class="inline-option copy-field" for="preview-copies">Copies
+            <input id="preview-copies" type="number" min="1" max="99" value="1">
+          </label>
+          <div class="row wrap">
+            <button id="preview-test-print" type="button">Test Print…</button>
+            <button id="preview-print" type="button" class="primary grow">Print Layout…</button>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <section id="gallery-panel" class="tab-panel" role="tabpanel" aria-labelledby="gallery-tab" hidden>
+      <div class="primary-column gallery-main">
+        <div class="stage-toolbar gallery-toolbar">
+          <div class="row">
+            <h2 id="gallery-heading">Gallery</h2><span id="gallery-count" class="muted"></span>
+          </div>
+          <label class="sr-only" for="gallery-filter">Filter photos</label>
+          <select id="gallery-filter">
+            <option value="all">All Photos</option>
+            <option value="favorites">Favorites</option>
+            <option value="used">In This Layout</option>
+            <option value="unused">Not Used</option>
+          </select>
+          <span id="gallery-selection" class="technical" role="status">0 selected</span>
+          <div class="row gallery-actions">
+            <button id="gallery-select-all" type="button">Select All</button>
+
+          </div>
+        </div>
+        <div id="gallery" class="gallery" aria-label="Event originals"></div>
+        <p id="gallery-empty" class="gallery-empty">Photos captured with the camera appear here.</p>
+      </div>
+      <aside class="tool-rail gallery-rail" aria-label="Selected photos and exports">
+        <section class="card gallery-detail">
+          <div class="card-header">
+            <h2>Selected Photo</h2>
+            <button id="gallery-favorite" type="button" class="favorite-toggle" aria-pressed="false" disabled>Favorite</button>
+          </div>
+          <div class="gallery-detail-image">
+            <img id="gallery-detail-photo" alt="Selected photo" hidden>
+          </div>
+          <p id="gallery-detail-info" class="field-hint">Select a photo to view its details.</p>
+          <label for="gallery-assign-slot" class="field-hint">Use in layout</label>
+          <div class="row assign-photo">
+            <select id="gallery-assign-slot" aria-label="Target layout slot"></select>
+            <button id="gallery-assign" type="button">Assign</button>
+          </div>
+          <div class="row wrap">
+            <button id="gallery-share" type="button">Share…</button>
+            <button id="export-original" type="button">Export Original…</button>
+            <button id="gallery-reveal" type="button" class="quiet">Show in Folder</button>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Export Selected Photos</h2>
+          <div class="row wrap">
+            <button id="gallery-export-originals" type="button">Originals…</button>
+            <button id="gallery-export-framed" type="button">Framed Copies…</button>
+          </div>
+        </section>
+        <div class="gallery-trash">
+          <button id="trash-photo" type="button" class="danger">Move to Trash…</button>
+        </div>
+      </aside>
+    </section>
+
+    <section id="template-panel" class="tab-panel" role="tabpanel" aria-labelledby="template-tab" hidden>
+      <div class="primary-column template-main">
+        <div class="stage-toolbar">
+          <span id="template-dirty" class="status-chip" data-tone="warning" role="status" hidden>Unsaved Changes</span>
+          <p id="template-stage-hint" class="field-hint stage-summary">Drag to place or move photos. Drag a corner to resize or use the rotation handle.</p>
+          <div class="row">
+            <button id="revert-template" type="button">Revert</button>
+            <button id="save-template" type="button" class="primary">Save Template</button>
+          </div>
+        </div>
+        <div id="template-stage" class="template-stage stage paper-stage" aria-label="Template design stage" aria-describedby="template-stage-hint">
+          <div id="template-page" class="paper-sheet">
+            <canvas id="template-canvas" aria-label="Template artwork"></canvas>
+            <div id="template-slots" aria-label="Template photo slots"></div>
+          </div>
+        </div>
+        <section class="card favorites-tray" aria-labelledby="template-favorites-heading">
+          <div class="card-header">
+            <h2 id="template-favorites-heading">Favorite Photos</h2>
+            <p class="field-hint">Drag onto the page or choose Add.</p>
+          </div>
+          <p id="template-favorites-empty" class="field-hint">Mark a photo as a favorite in Gallery to use it here.</p>
+          <div id="template-favorites" class="template-favorites" aria-label="Favorite photos"></div>
+        </section>
+      </div>
+      <aside class="tool-rail" aria-label="Template settings">
+        <fieldset id="template-fields" class="card flat-fieldset">
+          <legend>Artwork</legend>
+          <output id="artwork-name" class="artwork-name">No artwork</output>
+          <p id="artwork-details" class="field-hint"></p>
+          <div class="row wrap">
+            <button id="import-artwork" type="button">Import Artwork…</button>
+            <button id="use-padel" type="button">Padel A4 Sample</button>
+            <button id="remove-artwork" type="button" class="quiet">Remove</button>
+          </div>
+          <div class="form-grid">
+            <label for="frame-fit">Artwork fit</label>
+            <select id="frame-fit"><option>Fit</option><option>Fill</option></select>
+          </div>
+          <label class="checkbox">
+            <input id="artwork-behind" type="checkbox" aria-describedby="artwork-above">
+            <span>Place photos above artwork</span>
+          </label>
+          <p id="artwork-above" class="field-hint">Turn this on for solid placeholders. Leave it off for transparent openings.</p>
+        </fieldset>
+        <fieldset id="paper-fields" class="card flat-fieldset">
+          <legend>Paper</legend>
+          <div class="form-grid">
+            <label for="paper-size">Size</label>
+            <select id="paper-size"></select>
+            <label for="orientation">Orientation</label>
+            <select id="orientation"><option>Portrait</option><option>Landscape</option></select>
+          </div>
+          <div id="custom-paper" class="number-grid" hidden>
+            <label>Width (in) <input id="paper-width" type="number" min="1" max="24" step="0.01"></label>
+            <label>Height (in) <input id="paper-height" type="number" min="1" max="24" step="0.01"></label>
+          </div>
+        </fieldset>
+        <fieldset id="slot-fields" class="card flat-fieldset">
+          <legend>Photo Slots</legend>
+          <div id="slot-list" class="slot-list"></div>
+          <div class="row wrap">
+            <button id="add-slot" type="button">Add Photo Slot</button>
+            <button id="remove-slot" type="button" class="quiet danger">Remove Slot</button>
+          </div>
+          <details id="slot-geometry" class="geometry" open hidden>
+            <summary>Placement and Transform</summary>
+            <div class="number-grid">
+              <label>Left (%) <input id="slot-x" type="number" min="-200" max="200" step="0.1"></label>
+              <label>Top (%) <input id="slot-y" type="number" min="-200" max="200" step="0.1"></label>
+              <label>Width (%) <input id="slot-width" type="number" min="0.1" max="300" step="0.1"></label>
+              <label>Height (%) <input id="slot-height" type="number" min="0.1" max="300" step="0.1"></label>
+              <label>Rotation (&deg;) <input id="slot-rotation" type="number" min="-180" max="180" step="1"></label>
+            </div>
+            <div class="slot-transform-controls" role="group" aria-label="Rotate or flip selected photo">
+              <button id="rotate-left" type="button">Rotate Left</button>
+              <button id="rotate-right" type="button">Rotate Right</button>
+              <button id="flip-horizontal" type="button" aria-pressed="false">Flip Horizontally</button>
+              <button id="flip-vertical" type="button" aria-pressed="false">Flip Vertically</button>
+            </div>
+            <label class="checkbox slot-above"><input id="slot-above-artwork" type="checkbox"><span>Place this photo above artwork</span></label>
+            <button id="reset-placement" type="button" class="quiet" title="Return the selected placement to the page">Reset Placement</button>
+          </details>
+        </fieldset>
+      </aside>
+    </section>
+
+    <section id="print-panel" class="tab-panel print-panel" role="tabpanel" aria-labelledby="print-tab" hidden>
+      <aside class="tool-rail" aria-label="Printer setup">
+        <section class="card">
+          <div class="card-header">
+            <h2><label for="printer-select">Printer</label></h2>
+            <button id="refresh-printers" type="button" class="quiet">Refresh</button>
+          </div>
+          <select id="printer-select"><option value="">System default</option></select>
+          <p id="printer-status" class="field-hint" aria-live="polite">Checking printers…</p>
+          <h3>Paper</h3>
+          <p id="print-paper" class="technical"></p>
+          <ul id="print-checklist" class="print-checklist" aria-label="Print preflight checks">
+            <li>Select an event and check its paper size.</li>
+          </ul>
+          <p id="print-photo-detail" class="field-hint" aria-live="polite" hidden></p>
+        </section>
+        <section class="card">
+          <h2>Printing</h2>
+          <label class="inline-option copy-field" for="print-copies">Copies per layout
+            <input id="print-copies" type="number" min="1" max="99" value="1">
+          </label>
+          <label class="checkbox">
+            <input id="auto-print" type="checkbox"><span>Print automatically when a layout is complete</span>
+          </label>
+          <p class="field-hint">Auto-print is off by default. A completed layout opens in Preview before sending.</p>
+          <div class="row wrap">
+            <button id="test-print" type="button">Test Print…</button>
+            <button id="print-layout" type="button" class="primary grow">Print Layout…</button>
+          </div>
+        </section>
+      </aside>
+      <div class="primary-column print-main">
+        <section class="card print-proof">
+          <div class="card-header">
+            <h2>What Will Print</h2>
+            <p id="print-margin-note" class="field-hint">Dashed line shows the margin guide.</p>
+          </div>
+          <div id="print-preview-stage" class="stage paper-stage">
+            <div id="print-preview-page" class="paper-sheet">
+              <canvas id="print-preview-canvas" aria-label="Printable layout preview"></canvas>
+              <div id="print-margin-guide" aria-label="Margin guide" hidden><span data-margin-label></span></div>
+            </div>
+          </div>
+        </section>
+        <section class="card recent-prints">
+          <h2>Recent Prints</h2>
+          <ul id="print-history" class="print-history" aria-label="Print history">
+            <li class="field-hint">Submitted jobs for this event appear here.</li>
+          </ul>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <footer class="status-bar">
+    <div class="footer-context">
+      <span id="footer-template" class="technical">No template selected</span>
+      <span id="footer-photo-count" class="technical">0 photos</span>
+    </div>
+    <div class="footer-feedback">
+      <span id="workspace-status" role="status" aria-live="polite"></span>
+      <button id="cancel-auto-print" type="button" class="danger" hidden>Cancel Auto-Print</button>
+    </div>
+    <span id="library-path" class="technical"></span>
+  </footer>
+
+  <dialog id="name-dialog" aria-labelledby="name-heading">
+    <form id="name-form" method="dialog">
+      <h2 id="name-heading">New Event</h2>
+      <label for="event-name">Event name</label>
+      <input id="event-name" type="text" maxlength="100" required autocomplete="off">
+      <div class="dialog-actions">
+        <button id="cancel-name" type="button">Cancel</button>
+        <button id="confirm-name" type="submit" value="confirm" class="primary">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="trash-dialog" aria-labelledby="trash-heading">
+    <form method="dialog">
+      <h2 id="trash-heading">Move Photo to Trash?</h2>
+      <p id="trash-detail"></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" autofocus>Cancel</button>
+        <button type="submit" value="trash" class="danger solid">Move to Trash</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="change-photo-dialog" class="change-photo-dialog" aria-labelledby="change-photo-title">
+    <h2 id="change-photo-title">Change Photo</h2>
+    <div id="change-photo-options" class="change-photo-options" aria-label="Available photos"></div>
+    <div class="dialog-actions">
+      <button id="cancel-change-photo" type="button">Cancel</button>
+    </div>
+  </dialog>
+</body>
+</html>

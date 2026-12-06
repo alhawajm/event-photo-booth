@@ -1,3 +1,6 @@
 .DS_Store
 /.build/
 /Event Photo Booth.app/
+
+/node_modules/
+/dist/

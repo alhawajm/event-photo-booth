@@ -1,0 +1,21 @@
+{
+  "name": "event-photo-booth",
+  "productName": "Event Photo Booth",
+  "version": "1.8.0",
+  "private": true,
+  "description": "Capture, compose, export, and print event photos.",
+  "main": "desktop/main.cjs",
+  "scripts": {
+    "start": "node desktop/start.cjs",
+    "test": "node --test desktop/*.test.*",
+    "build:win": "node desktop/package.mjs win32",
+    "build:mac": "node desktop/package.mjs darwin"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "@electron/packager": "20.3.1"
+  }
+}

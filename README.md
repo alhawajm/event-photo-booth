@@ -1,18 +1,48 @@
 # Event Photo Booth
 
-Double-click **Event Photo Booth.app** in Finder and allow camera access when macOS asks. This local build targets Apple silicon and macOS 14 or later.
+## Launch the tabbed desktop edition
+
+Install Node.js 22.12 or later on Windows or macOS and run these commands from the checkout:
+
+    npm ci
+    npm start
+
+Run npm run build:win to create a portable Windows x64 folder in dist/v1.8.0. Open Event Photo Booth.exe and keep the accompanying files together. On a Mac, run npm run build:mac to create the desktop .app for that Mac's architecture.
 
 ## Run an event
 
-1. Create or select an event. Choose a camera and click **Capture** or press **⌘↩**.
-2. For the supplied two-photo layout, choose **Template → Samples → Padel A4 · Two photos**. Capture twice to fill the empty slots, or choose gallery photos from the two slot menus. **Save Template** keeps the layout for the event. Click a photo in the print preview to select it. Drag to move the photo in any direction at any zoom, use the preview’s **− / +** buttons, pinch, or drag the corner handle to zoom from 1% to 10,000%, or type a percentage and press Return, and use **Reset Crop** to restore the initial fit. Edits are saved per photo placement in the event.
-3. For your own layout, choose **Import Artwork…** and pick a PNG or JPEG. Set the paper size and orientation. Use **Add Photo Slot** to add each opening and **Position and crop** to adjust it. Enable **Place photos above artwork** for artwork with opaque placeholders. Leave it off when the photos should show through a transparent overlay.
-4. Use **Export → Current layout…** for one JPEG containing all assigned photos. Select photos in the gallery to export the originals. **Reveal Exports** opens Finder for sharing. Use **AirDrop** or **Export…** below the preview to send or save the visible original or framed page. In the gallery, use **Delete** to move selected originals to the macOS Trash.
-5. In **Print**, choose a configured printer and the correct paper size, then click **Test Print** or **Print**. The app fits the layout inside the printer’s printable area.
+1. In **Template**, select **Padel A4 Sample** for two photos, or import your own PNG or JPEG. Draw, move, or resize slots on the page, or enter exact percentages. **Save Template** keeps the layout for this event.
+2. In **Camera**, choose a camera and start the live view. For the Sony ZV-E10 II, enable USB Streaming on the camera first. The framing grid and the 0/3/5-second countdown are optional. The next empty slot is shown alongside the preview.
+3. In **Preview**, review the layout, change an assigned photo, and drag, zoom, or reset its crop. Export the layout at 300 DPI or print it directly. **Original** changes the on-screen view; printing uses the layout.
+4. In **Gallery**, star booth captures to favorite them, filter by Favorites or layout use, or select several for export. Framed batches use groups the size of the current layout. Share uses the system options on Mac and copies the image to the clipboard on Windows.
+5. In **Print**, choose a printer, check paper and margins, set copies, and use **Test Print**. Print history records system submissions and keeps a snapshot for reprinting. Check the system queue or printer to confirm delivery. Auto-print is off when the app starts. If enabled with a named printer, it allows five seconds to review and cancel after a capture completes the layout.
+6. Choose **Next Layout** on Camera to clear the current assignments and keep the originals in the gallery.
 
-Framed JPEGs are rendered at 300 DPI. Original exports copy the camera JPEG bytes. Originals and event templates live in `~/Pictures/Event Photo Booth Library` by default. Both operators can use the same event on the same macOS account. For separate macOS accounts, use **Library → Choose Library Folder…** on each account and select the same local folder with read and write access for both operators and its contents.
+Use **Ctrl+1?5** on Windows or **Command+1?5** on Mac to switch tabs. **Ctrl/Command+Enter** shows Camera and captures, **Ctrl/Command+P** prints the layout, and **Ctrl/Command+S** saves the template. The camera stays connected when switching tabs.
 
-## Build and check
+Starred photos appear in the event's **Template ? Favorite Photos** tray. Drag one onto a slot to fill it, or drop it on the page to make a free placement. Use Shift while dropping to create a placement over another photo. The **Add to Canvas** button places it in the center without a mouse. Move, resize, rotate, or mirror a selected placement; use **Above artwork** to control which side of the artwork it occupies. Parts beyond the paper edge are cropped in the final layout. **Save Template** keeps the placement geometry for the event; photo assignments are saved with the current layout.
+
+Gallery shows booth captures. Existing originals without source information are kept in the gallery because earlier versions did not distinguish captures from imports.
+
+## Capture full-resolution Sony stills
+
+1. On the ZV-E10 II, switch to still-photo mode and connect to [Sony Imaging Edge Desktop Remote](https://helpguide.sony.net/ilc/2430/v1/en/contents/0903_pc_remote_function.html) with **Remote Shoot (PC Remote)**. Use the camera's full-size JPEG setting and configure Remote to save JPEGs to a dedicated folder on the computer.
+2. In the booth's **Camera** tab, choose **Sony Remote JPEG**, then **Choose Sony Remote Folder** and select the same folder.
+3. Click **Wait for Camera Photo**. When the booth is ready, take a photo in Sony Remote. The booth saves the new JPEG byte for byte and fills the next available layout slot. Use Sony Remote for live view and camera controls in this mode.
+
+For live view inside the booth, use **USB / Webcam**. The booth requests a full-size still when the device driver exposes one. The Sony's [USB Streaming mode](https://helpguide.sony.net/ilc/2430/v1/en/contents/211h_usb_streaming.html) supplies video frames. To capture higher-resolution frames, set Sony USB Streaming to 4K, connect via SuperSpeed USB, and choose **USB / Webcam (up to 4K)**. The booth shows the actual resolution received and saves the available frame at its native size.
+
+Print jobs use a lossless PNG at 300 DPI for the selected paper. The **Print** tab estimates the lowest source resolution at the current placement size and crop. Use the system print dialog to select the paper type and quality supported by the printer.
+
+The default library is **Pictures/Event Photo Booth Library**. The desktop edition and the previous native Mac app use the same event, template, and original-photo files. Choose another location from the Library menu.
+
+## Desktop checks
+
+Run npm test to check layout geometry, event persistence, slot editing, and print job recovery. For an on-site check, capture a two-photo layout, switch through the tabs, and print a test page with the actual camera, printer, and paper.
+
+The previous native Mac release remains available for Apple silicon with macOS 14 or later.
+
+## Native macOS build and check
 
 Run `./build.sh` with the macOS Command Line Tools installed to rebuild the signed local app bundle. Run the focused workflow check from this folder.
 
