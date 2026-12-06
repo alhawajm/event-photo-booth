@@ -4,6 +4,7 @@ import {
 } from "./composition.mjs";
 import { createTemplateStage, positionPrintMarginGuide } from "./template-stage.mjs";
 import { TABS, nextTab, layoutProgress, galleryItems, layoutSignature, framedGroups, favoritePlacement } from "./workflow.mjs";
+import { listVideoDevices } from "./camera-devices.mjs";
 import { probeStillCapture, captureCameraPhoto } from "./camera-quality.mjs";
 
 const api = window.booth;
@@ -13,12 +14,15 @@ const state = {
   artworkUrl: null, savedArtworkUrl: null, draft: { assignments: {}, crops: {} },
   slotId: null, photoId: null, previewMode: "layout", customPaper: false,
   busy: false, cameraBusy: false, camera: null, cameraId: "", drag: null,
+  cameraDiscovering: false,
   stillCapture: null, tetherFolder: null, tetherPending: false,
   tab: "camera",
   printers: [], printersReady: false, printerDetails: null, printJobs: [], copies: 1, autoJob: null, page: null,
   selected: new Set(), galleryFilter: "all",
 };
 const cache = new Map();
+const listedCameras = new Map();
+let cameraListRevision = 0;
 let draftWrites = Promise.resolve();
 let previewRevision = 0;
 let previewRequested = false;
@@ -137,9 +141,9 @@ function updateControls() {
     ui[id].disabled = state.busy;
   }
   for (const id of ["rename-event", "template-fields", "paper-fields", "slot-fields"]) ui[id].disabled = disabled;
-  ui.capture.disabled = disabled || state.cameraBusy || !captureReady;
+  ui.capture.disabled = disabled || state.cameraBusy || state.cameraDiscovering || !captureReady;
   for (const id of ["camera-select", "start-camera", "refresh-cameras", "capture-source", "choose-tether-folder"]) {
-    ui[id].disabled = state.cameraBusy || state.busy;
+    ui[id].disabled = state.cameraBusy || state.cameraDiscovering || state.busy;
   }
   ui["cancel-tether-capture"].hidden = !state.tetherPending;
   ui["stop-camera"].disabled = state.cameraBusy;
@@ -820,8 +824,6 @@ function renderCaptureSource() {
   const tether = tetherSelected();
   const label = ui.capture.querySelector(".capture-label");
   label.textContent = tether ? "Wait for Camera Photo" : "Capture";
-  for (const element of document.querySelectorAll("[data-video-settings]")) element.hidden = tether;
-  ui["start-camera"].hidden = tether;
   ui["countdown-seconds"].closest("label").hidden = tether;
   ui["grid-enabled"].closest("label").hidden = tether;
   document.querySelector("[data-tether-settings]").hidden = !tether;
@@ -832,23 +834,70 @@ function renderCaptureSource() {
     ui["camera-status"].textContent = ready
       ? "Click Wait for Camera Photo, then take a still in Sony Imaging Edge Remote."
       : "Set the JPEG save folder in Sony Imaging Edge Remote, then choose that folder here.";
-    ui["capture-quality"].textContent = "Camera JPEG is saved at its original resolution.";
+    ui["capture-quality"].textContent = "Original JPEG captured with Sony Remote. Select a video device for live preview in the booth.";
   } else {
     ui["camera-status"].textContent = "Start the camera to see its live preview.";
     ui["capture-quality"].textContent = "Start the camera to check the available photo resolution.";
   }
   updateControls();
 }
-async function refreshCameras() {
-  if (!navigator.mediaDevices?.enumerateDevices) {
-    ui["camera-status"].textContent = "Camera access is unavailable. Open the Event Photo Booth desktop app.";
-    return;
+function renderCameraDevices({ devices, limited }) {
+  if (!limited) listedCameras.clear();
+  for (const { deviceId, label } of devices) {
+    listedCameras.set(deviceId, label || listedCameras.get(deviceId) || "");
   }
-  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((item) => item.kind === "videoinput");
   const chosen = state.cameraId || ui["camera-select"].value || preference("camera");
   ui["camera-select"].replaceChildren(option("", "Choose a camera"),
-    ...devices.filter(({ deviceId }) => deviceId).map((item, index) => option(item.deviceId, item.label || "Camera " + (index + 1))));
-  ui["camera-select"].value = devices.some(({ deviceId }) => deviceId === chosen) ? chosen : "";
+    ...Array.from(listedCameras, ([id, label], index) => option(id, label || "Camera " + (index + 1))));
+  ui["camera-select"].value = listedCameras.has(chosen) ? chosen : "";
+}
+function cameraAccessError(error) {
+  const privacySettings = /Mac/i.test(navigator.platform)
+    ? "System Settings → Privacy & Security → Camera"
+    : "Windows Settings → Privacy & security → Camera";
+  return ({
+    NotAllowedError: "Allow camera access in " + privacySettings + ", then refresh.",
+    NotFoundError: "No video device found. Enable USB Streaming or phone webcam mode, then refresh.",
+    NotReadableError: "The camera is busy or unavailable. Close other apps using it, then try again.",
+    OverconstrainedError: "The selected camera is unavailable. Refresh the camera list.",
+  })[error.name] ?? ("Camera access failed. " + error.message);
+}
+async function refreshCameras({ requestAccess = false } = {}) {
+  const status = ui["camera-device-status"];
+  const mediaDevices = navigator.mediaDevices;
+  if (!mediaDevices?.enumerateDevices) {
+    status.textContent = "Camera access is unavailable. Open the desktop app.";
+    return;
+  }
+  if (state.cameraDiscovering) return;
+  const revision = ++cameraListRevision;
+  if (requestAccess) {
+    state.cameraDiscovering = true;
+    status.textContent = "Checking cameras…";
+    updateControls();
+  }
+  try {
+    const result = await listVideoDevices(mediaDevices, { requestAccess: requestAccess && !state.camera?.active });
+    if (revision !== cameraListRevision) return;
+    renderCameraDevices(result);
+    const count = listedCameras.size;
+    if (result.limited && ![...listedCameras.values()].some(Boolean)) {
+      status.textContent = "Select Refresh Cameras to allow access and show device names.";
+    } else if (count === 0) {
+      status.textContent = "No video device found. Connect a camera in webcam mode, then refresh.";
+    } else {
+      status.textContent = count === 1 ? "1 camera available" : count + " cameras available";
+    }
+  } catch (error) {
+    if (revision !== cameraListRevision) return;
+    if (error.name === "NotFoundError") renderCameraDevices({ devices: [], limited: false });
+    status.textContent = cameraAccessError(error);
+  } finally {
+    if (requestAccess) {
+      state.cameraDiscovering = false;
+      updateControls();
+    }
+  }
 }
 function cameraMode() {
   const track = state.camera?.getVideoTracks()[0];
@@ -870,9 +919,14 @@ async function startCamera(id) {
     ui["camera-status"].textContent = "Camera access is unavailable. Open the Event Photo Booth desktop app.";
     return;
   }
-  if (state.cameraBusy || tetherSelected()) return;
+  if (state.cameraBusy || state.cameraDiscovering) return;
   state.cameraBusy = true;
   resetCamera();
+  if (tetherSelected()) {
+    ui["capture-source"].value = "video";
+    preference("captureSource", "video");
+    renderCaptureSource();
+  }
   cameraNotice("Starting camera…", "warning");
   ui["camera-status"].textContent = "Starting camera…";
   updateControls();
@@ -898,7 +952,7 @@ async function startCamera(id) {
       cameraNotice("Camera disconnected", "warning");
       ui["camera-status"].textContent = "Camera disconnected. Connect it and start the preview again.";
       updateControls();
-      void refreshCameras().catch(reportError);
+      void refreshCameras();
     }, { once: true });
     ui["camera-video"].srcObject = stream;
     await ui["camera-video"].play();
@@ -915,16 +969,11 @@ async function startCamera(id) {
       state.stillCapture = still;
       ui["capture-quality"].textContent = "Camera still capture available · up to " + still.width + " × " + still.height + " px";
     });
-    void refreshCameras().catch(reportError);
+    void refreshCameras();
   } catch (error) {
     resetCamera();
     cameraNotice("Camera unavailable", "error");
-    ui["camera-status"].textContent = ({
-      NotAllowedError: "Allow camera access in system privacy settings, then try again.",
-      NotFoundError: "No camera is connected. Connect it, then refresh the list.",
-      NotReadableError: "The camera is busy or unavailable. Close other apps using it and try again.",
-      OverconstrainedError: "The selected camera is unavailable. Refresh the camera list.",
-    })[error.name] ?? ("Could not start the camera. " + error.message);
+    ui["camera-status"].textContent = cameraAccessError(error);
   } finally {
     state.cameraBusy = false;
     updateControls();
@@ -1427,6 +1476,7 @@ function bindEventsAndCamera() {
     preference("captureSource", ui["capture-source"].value);
     renderCaptureSource();
     if (restart) void startCamera(id);
+    else void refreshCameras();
   });
   on("choose-tether-folder", "click", () => run(async () => {
     const folder = await api.chooseTetherFolder();
@@ -1440,7 +1490,7 @@ function bindEventsAndCamera() {
     updateControls();
     void api.cancelTetherCapture().then(() => report("Camera capture canceled."), reportError);
   });
-  on("refresh-cameras", "click", () => refreshCameras().catch(reportError));
+  on("refresh-cameras", "click", () => refreshCameras({ requestAccess: true }));
   on("start-camera", "click", () => startCamera(ui["camera-select"].value));
   on("camera-select", "change", () => {
     if (ui["camera-select"].value) void startCamera(ui["camera-select"].value);
@@ -1459,7 +1509,10 @@ function bindEventsAndCamera() {
   on("camera-video", "loadeddata", cameraMode);
   on("camera-video", "resize", cameraMode);
   on("capture", "click", capture);
-  navigator.mediaDevices?.addEventListener("devicechange", () => refreshCameras().catch(reportError));
+  navigator.mediaDevices?.addEventListener("devicechange", () => void refreshCameras());
+  window.addEventListener("focus", () => {
+    if (state.tab === "camera") void refreshCameras();
+  });
   window.addEventListener("pagehide", resetCamera);
 }
 
@@ -1896,7 +1949,7 @@ if (api) {
     await loadLibrary(result);
   });
   void refreshPrinters();
-  void refreshCameras().catch(reportError);
+  void refreshCameras();
 } else {
   report("Open this window from the Event Photo Booth desktop app.", "error");
 }

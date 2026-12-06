@@ -15,6 +15,7 @@ const staticFiles = new Map([
   ["/index.html", "text/html; charset=utf-8"],
   ["/styles.css", "text/css; charset=utf-8"],
   ["/renderer.mjs", "text/javascript; charset=utf-8"],
+  ["/camera-devices.mjs", "text/javascript; charset=utf-8"],
   ["/camera-quality.mjs", "text/javascript; charset=utf-8"],
   ["/composition.mjs", "text/javascript; charset=utf-8"],
   ["/template-stage.mjs", "text/javascript; charset=utf-8"],

@@ -53,7 +53,7 @@
           <div id="camera-empty" class="empty">
             <span class="empty-icon camera-icon" aria-hidden="true"></span>
             <p id="camera-status">Start the camera to see its live preview.</p>
-            <button id="start-camera" type="button" class="primary">Start Camera</button>
+            <button id="start-camera" type="button" class="primary">Start Live Preview</button>
           </div>
           <div id="countdown-display" class="countdown-display" role="status" aria-live="assertive" hidden></div>
           <div id="capture-toast" class="capture-toast" role="status" hidden></div>
@@ -79,12 +79,13 @@
             <option value="tether">Sony Remote JPEG</option>
           </select>
           <p id="capture-quality" class="field-hint" role="status">Start the camera to check the available photo resolution.</p>
-          <div class="capture-device-settings" data-video-settings>
+          <div class="capture-device-settings">
             <div class="card-header">
               <label class="field-hint" for="camera-select">Video device</label>
-              <button id="refresh-cameras" type="button" class="quiet">Refresh</button>
+              <button id="refresh-cameras" type="button" class="quiet">Refresh Cameras</button>
             </div>
-            <select id="camera-select"><option value="">Choose a camera</option></select>
+            <select id="camera-select" aria-describedby="camera-device-status"><option value="">Choose a camera</option></select>
+            <p id="camera-device-status" class="field-hint" role="status">Checking cameras…</p>
             <div id="camera-controls" class="camera-controls"></div>
             <button id="stop-camera" type="button" class="quiet" hidden>Stop Camera</button>
           </div>

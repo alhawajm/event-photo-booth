@@ -7,7 +7,7 @@ Install Node.js 22.12 or later on Windows or macOS and run these commands from t
     npm ci
     npm start
 
-Run npm run build:win to create a portable Windows x64 folder in dist/v1.8.0. Open Event Photo Booth.exe and keep the accompanying files together. On a Mac, run npm run build:mac to create the desktop .app for that Mac's architecture.
+Run npm run build:win to create a portable Windows x64 folder in dist/v1.8.1. Open Event Photo Booth.exe and keep the accompanying files together. On a Mac, run npm run build:mac to create the desktop .app for that Mac's architecture.
 
 ## Run an event
 
@@ -23,6 +23,16 @@ Use **Ctrl+1?5** on Windows or **Command+1?5** on Mac to switch tabs. **Ctrl/Com
 Starred photos appear in the event's **Template ? Favorite Photos** tray. Drag one onto a slot to fill it, or drop it on the page to make a free placement. Use Shift while dropping to create a placement over another photo. The **Add to Canvas** button places it in the center without a mouse. Move, resize, rotate, or mirror a selected placement; use **Above artwork** to control which side of the artwork it occupies. Parts beyond the paper edge are cropped in the final layout. **Save Template** keeps the placement geometry for the event; photo assignments are saved with the current layout.
 
 Gallery shows booth captures. Existing originals without source information are kept in the gallery because earlier versions did not distinguish captures from imports.
+
+## Connect a video device on Windows or Mac
+
+In **Camera**, select **Refresh Cameras** and choose a **Video device**. Allow camera access if prompted. Starting live preview or choosing a video device switches **Sony Remote JPEG** to **USB / Webcam**.
+
+- **Sony ZV-E10 II:** Set the camera's [USB Connection Mode to USB Streaming](https://helpguide.sony.net/ilc/2430/v1/en/contents/211h_usb_streaming.html) and connect it with a data cable. The USB Streaming screen on the Sony confirms the connection mode.
+- **iPhone on a Mac:** Turn on [Continuity Camera](https://support.apple.com/en-us/102546), sign in with the same Apple Account on both devices, and trust the Mac on the iPhone when connecting by USB. Open the packaged Event Photo Booth app and allow camera access in **System Settings → Privacy & Security → Camera**.
+- **Android on Windows or Mac:** On a supported phone, select [Webcam in USB preferences](https://source.android.com/docs/core/camera/webcam). Windows 11 can also expose a compatible linked Android phone as a webcam through [Use as connected camera](https://support.microsoft.com/en-us/windows/apps/phonelink/use-your-mobile-device-s-camera).
+
+If the device is missing, check **Settings → Bluetooth & devices → Cameras** on Windows or the **Video** menu in FaceTime on Mac. Refresh the booth's list once the operating system lists the device.
 
 ## Capture full-resolution Sony stills
 

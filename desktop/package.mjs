@@ -28,9 +28,13 @@ const config = {
 if (platform === "darwin") {
   config.icon = path.join(dir, "Resources", "AppIcon.icns");
   config.appBundleId = "com.eventphotobooth.desktop";
-  config.extendInfo = {
+  // The macOS camera discovery process may run in an Electron helper.
+  const cameraInfo = {
     NSCameraUsageDescription: "Event Photo Booth uses your selected camera to take event photos.",
+    NSCameraUseContinuityCameraDeviceType: true,
   };
+  config.extendInfo = cameraInfo;
+  config.extendHelperInfo = cameraInfo;
 }
 
 for (const bundle of await packager(config)) console.log(bundle);
