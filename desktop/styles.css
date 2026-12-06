@@ -148,8 +148,17 @@ input[type="checkbox"] { accent-color: var(--accent); margin: 0; width: 16px; he
 :is(.status-chip, .status-bar [role="status"], .print-checklist li, .print-history li)[data-tone="error"],
 .status-chip:is([data-state="error"], [data-state="offline"]) { color: var(--error); }
 .menu { position: relative; flex: 0 0 auto; }
-.menu summary { display: flex; align-items: center; gap: 6px; list-style: none; }
+.menu summary { display: flex; align-items: center; gap: 8px; list-style: none; }
 .menu summary::-webkit-details-marker { display: none; }
+.menu summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.menu[open] summary::after { transform: translateY(1px) rotate(225deg); }
 .menu-items {
   position: absolute;
   z-index: 8;

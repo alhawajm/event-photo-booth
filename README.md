@@ -7,7 +7,7 @@ Install Node.js 22.12 or later on Windows or macOS and run these commands from t
     npm ci
     npm start
 
-Run npm run build:win to create a portable Windows x64 folder in dist/v1.9.0. Open Event Photo Booth.exe and keep the accompanying files together. On a Mac, run npm run build:mac to create the desktop .app for that Mac's architecture.
+Run npm run build:win to create a portable Windows x64 folder in dist/v1.9.1. Open Event Photo Booth.exe and keep the accompanying files together. On a Mac, run npm run build:mac to create the desktop .app for that Mac's architecture.
 
 ## Run an event
 
